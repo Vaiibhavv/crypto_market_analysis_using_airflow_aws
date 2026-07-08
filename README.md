@@ -3,14 +3,14 @@ Analysis of crypto market, calculate the SMA, EMA and volatility of bitcoin.
 
 ### Flowchart
 
-![alt text](image.png)
+![alt text](Project_structure.png)
 
 ## Run the pipeline
 
 From the project root:
 
 ```
-cd d:\Codebase\bitcoin_market_analysis_aws\crypto_market_analysis_spark_structured_streaming
+cd \your\pc\path
 
 # Build images and start all services (recommended)
 docker compose up --build
