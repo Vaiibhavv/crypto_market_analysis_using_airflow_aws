@@ -1,0 +1,126 @@
+services:
+  zookeeper:
+    image: zookeeper:3.8.1
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: redpandadata/redpanda:latest
+    command: ["redpanda", "start", "--overprovisioned", "--smp", "1", "--memory", "1G", "--reserve-memory", "0M", "--node-id", "0", "--check=false", "--kafka-addr", "PLAINTEXT://0.0.0.0:9092", "--advertise-kafka-addr", "PLAINTEXT://kafka:9092"]
+    ports:
+      - "9092:9092"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "redpanda status || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  airflow-webserver:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: >
+      bash -c "airflow db init && \
+               airflow users create --username admin --firstname Airflow --lastname Admin --role Admin --email admin@example.com --password admin || true && \
+               airflow webserver"
+    env_file:
+      - ../.env
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres:5432/airflow
+      AIRFLOW__CORE__FERNET_KEY: 'dGhpc2lzZmVybmV0a2V5MTIzNA=='
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
+      LOCAL_PARQUET_DIR: /opt/airflow/project/dataframe
+      # JDBC_URL: ${JDBC_URL:-jdbc:postgresql://postgres:5432/airflow}
+      # DB_USER: ${DB_USER:-}
+      # DB_PASSWORD: ${DB_PASSWORD:-}
+      # DB_DRIVER: ${DB_DRIVER:-org.postgresql.Driver}
+      # MAIN_TABLE: ${MAIN_TABLE:-crypto_table}
+      # GAINERS_TABLE: ${GAINERS_TABLE:-top_5_gainers}
+      # LOSERS_TABLE: ${LOSERS_TABLE:-top_5_losers}
+    depends_on:
+      - postgres
+      - kafka
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./:/opt/airflow/project
+
+  airflow-scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: airflow scheduler
+    env_file:
+      - ../.env
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres:5432/airflow
+      AIRFLOW__CORE__FERNET_KEY: 'dGhpc2lzZmVybmV0a2V5MTIzNA=='
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
+      LOCAL_PARQUET_DIR: /opt/airflow/project/dataframe
+      # JDBC_URL: ${JDBC_URL:-jdbc:postgresql://postgres:5432/airflow}
+      # DB_USER: ${DB_USER:-}
+      # DB_PASSWORD: ${DB_PASSWORD:-}
+      # DB_DRIVER: ${DB_DRIVER:-org.postgresql.Driver}
+      # MAIN_TABLE: ${MAIN_TABLE:-crypto_table}
+      # GAINERS_TABLE: ${GAINERS_TABLE:-top_5_gainers}
+      # LOSERS_TABLE: ${LOSERS_TABLE:-top_5_losers}
+    depends_on:
+      - airflow-webserver
+      - postgres
+      - kafka
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./:/opt/airflow/project
+
+  producer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: python /opt/airflow/project/crypto_dag.py
+    env_file:
+      - ../.env
+    environment:
+      KAFKA_BROKER: kafka:9092
+      KAFKA_TOPIC: crypto-prices
+      COINGECKO_URL: ${COINGECKO_URL:-https://api.coingecko.com/api/v3/coins/markets}
+    depends_on:
+      - kafka
+    volumes:
+      - ./:/opt/airflow/project
+
+  spark-consumer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: python /opt/airflow/project/spark_streaming/kafka_streaming.py
+    env_file:
+      - ../.env
+    environment:
+      KAFKA_BROKER: kafka:9092
+      KAFKA_TOPIC: crypto-prices
+      LOCAL_STAGING_DIR: /opt/airflow/project/dataframe
+      CHECKPOINT_PATH: /opt/airflow/project/checkpoint
+      S3_BUCKET_NAME: ramesh-ka-bucket
+    depends_on:
+      - kafka
+    volumes:
+      - ./:/opt/airflow/project
+
+volumes:
+  postgres_data:

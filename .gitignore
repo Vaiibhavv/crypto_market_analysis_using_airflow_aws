@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+checkpoint/
+dataframe/
+compose_config.txt
+.env
+.dockerignore
